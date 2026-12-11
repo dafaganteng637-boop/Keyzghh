@@ -18,7 +18,7 @@ const TAC = {
   defend: { label: 'Bertahan', a: 0.88, d: 1.12 },
 };
 const MIN_POS = { GK: 2, DEF: 5, MID: 5, FWD: 3 };
-const ROUNDS = 14;
+let ROUNDS = 14;
 
 let G = null;
 let busy = false;
@@ -33,13 +33,19 @@ const mkPlayer = (pos, base) => ({
   trained: -1,
 });
 
-function mkSquad(base, stars = []) {
-  const need = { GK: 2, DEF: 6, MID: 6, FWD: 4 };
+function mkSquad(base, stars = [], signs = []) {
+  const need = { GK: 3, DEF: 7, MID: 7, FWD: 5 };
   const sq = POS.flatMap((p) => Array.from({ length: need[p] }, () => mkPlayer(p, base)));
+  const free = (pos) => sq.map((p, i) => i).filter((i) => !sq[i].star && !sq[i].fresh && (!pos || sq[i].pos === pos));
   stars.forEach((st) => {
     const [name, pos, r] = st.split(':');
-    const i = sq.reduce((b, p, k) => (p.pos === pos && (b < 0 || p.r < sq[b].r) ? k : b), -1);
+    const i = free(pos).sort((a, b) => sq[a].r - sq[b].r)[0];
     sq[i] = { ...sq[i], name, r: +r, age: rnd(23, 32), star: true };
+  });
+  signs.forEach((sg) => {
+    const [name, pos] = sg.split(':');
+    const f = free(pos);
+    if (f.length) { const i = pos ? f[0] : pick(f); sq[i] = { ...sq[i], name, fresh: true }; }
   });
   return sq;
 }
@@ -63,6 +69,7 @@ const blankStats = () => ({ P: 0, W: 0, D: 0, L: 0, GF: 0, GA: 0, Pts: 0 });
 
 function newGame(league, me) {
   CLUBS = LEAGUES[league].clubs;
+  ROUNDS = (CLUBS.length - 1) * 2;
   G = {
     league, me,
     season: 1,
@@ -70,9 +77,9 @@ function newGame(league, me) {
     tab: 'match',
     form: '4-4-2',
     tac: 'balance',
-    teams: CLUBS.map(([name, short, rt, color, stars], id) => ({
+    teams: CLUBS.map(([name, short, rt, color, stars, signs], id) => ({
       id, name, short, color, budget: 100 + (rt - 70) * 3,
-      players: mkSquad(rt - 6, stars),
+      players: mkSquad(rt - 6, stars, signs),
       ...blankStats(),
     })),
     fixtures: mkFixtures(CLUBS.length),
@@ -101,11 +108,11 @@ const teamTac = (t) => (t.id === G.me ? G.tac : 'balance');
 const slotPos = (f) => POS.flatMap((p, i) => Array(FORM[f][i]).fill(p));
 
 function autoXI(t, f) {
-  return POS.flatMap((p, i) => t.players.filter((x) => x.pos === p).sort((a, b) => b.r - a.r).slice(0, FORM[f][i])).map((p) => p.id);
+  return POS.flatMap((p, i) => t.players.filter((x) => x.pos === p && !x.inj).sort((a, b) => b.r - a.r).slice(0, FORM[f][i])).map((p) => p.id);
 }
 
 function lineup(t, f) {
-  const manual = t.id === G.me && G.xi && G.xi.length === 11 && G.xi.every((id) => t.players.some((p) => p.id === id));
+  const manual = t.id === G.me && G.xi && G.xi.length === 11 && G.xi.every((id) => t.players.some((p) => p.id === id && !p.inj));
   const sp = slotPos(f);
   return (manual ? G.xi : autoXI(t, f)).map((id, i) => {
     const p = t.players.find((x) => x.id === id);
@@ -182,6 +189,14 @@ function playWeek() {
 
   const my = mine.h === G.me ? [mine.gh, mine.ga] : [mine.ga, mine.gh];
   me().budget += my[0] > my[1] ? 8 : my[0] === my[1] ? 4 : 2;
+  G.teams.forEach((t) => t.players.forEach((p) => { if (p.inj) p.inj--; }));
+  G.news = '';
+  if (Math.random() < 0.2) {
+    const real = me().players.find((x) => x.id === pick(lineup(me(), G.form)).id);
+    real.inj = rnd(1, 4);
+    G.news = `🩹 ${real.name} cedera (${real.inj} pekan)`;
+    G.xi = autoXI(me(), G.form);
+  }
   G.results.push({ week: G.week + 1, list: out.map(({ h, a, gh, ga }) => ({ h, a, gh, ga })) });
   G.week++;
   refreshMarket();
@@ -197,22 +212,28 @@ function replay(r) {
   $('#live').innerHTML = `
     <div class="sb"><span>${cr(T[0])}${T[0].name}</span><b id="sc">0 – 0</b><span>${T[1].name}${cr(T[1])}</span></div>
     <div class="clock" id="clk">0'</div>
+    <div class="stats" id="st"></div>
     <canvas id="pitch" width="720" height="440"></canvas>
     <ul class="feed" id="feed"></ul>`;
   const pitch = Pitch.start($('#pitch'), T.map((t) => t.color), T.map(teamForm));
   let m = 0, gh = 0, ga = 0, poss = 0;
+  const pc = [0, 0], sh = [0, 0];
   const feed = [];
   const timer = setInterval(() => {
     m++;
     if (m % 3 === 1) poss = Math.random() < r.pa ? 0 : 1;
+    pc[poss]++;
     pitch.move(poss);
     r.ev.filter((e) => e.m === m).forEach((e) => {
       pitch.shoot(e.s, e.k === 'goal');
+      sh[e.s]++;
       if (e.k === 'goal') {
         e.s ? ga++ : gh++;
         feed.push({ k: 'goal', t: `${m}' GOL! ${e.who} (${T[e.s].name})` });
       } else feed.push({ k: 'shot', t: `${m}' Tembakan ${T[e.s].name} melebar` });
     });
+    const pp = Math.round((pc[0] / m) * 100);
+    $('#st').textContent = `Penguasaan bola ${pp}% – ${100 - pp}%  ·  Tembakan ${sh[0]} – ${sh[1]}`;
     $('#sc').textContent = `${gh} – ${ga}`;
     $('#clk').textContent = m >= 90 ? 'Peluit akhir' : m + "'";
     $('#feed').innerHTML = feed.slice(-4).reverse().map((f) => `<li class="${f.k}">${f.t}</li>`).join('');
@@ -318,6 +339,7 @@ function viewMatch() {
     <section class="panel">
       <h2>Pekan ${G.week + 1} dari ${ROUNDS}</h2>
       <p class="fixture"><b>${G.teams[h].name}</b> vs <b>${G.teams[a].name}</b></p>
+      ${G.news ? `<p class="news">${G.news}</p>` : ''}
       <div class="row">
         <label>Formasi
           <select data-sel="form">${Object.keys(FORM).map((f) => `<option ${f === G.form ? 'selected' : ''}>${f}</option>`).join('')}</select></label>
@@ -356,7 +378,7 @@ function viewSquad() {
     <p class="muted">Latih: +1 rating, sekali per pemain tiap pekan. Jual: 70% harga pasar.</p>
     <div class="scroll"><table><thead><tr><th>Pemain</th><th>Pos</th><th>Rtg</th><th>Usia</th><th></th></tr></thead><tbody>
     ${POS.flatMap((pos) => t.players.filter((p) => p.pos === pos).sort((a, b) => b.r - a.r)).map((p) => `
-      <tr class="${xi.has(p.id) ? 'xi' : ''}"><td>${p.star ? "★ " : ""}${p.name}</td><td>${p.pos}</td><td>${p.r}</td><td>${p.age}</td>
+      <tr class="${xi.has(p.id) ? 'xi' : ''}"><td>${p.star ? "★ " : p.fresh ? "🆕 " : ""}${p.name}${p.inj ? " 🩹" + p.inj : ""}</td><td>${p.pos}</td><td>${p.r}</td><td>${p.age}</td>
       <td class="acts"><button data-act="train" data-id="${p.id}" ${p.trained === G.week || t.budget < trainCost(p) ? 'disabled' : ''}>Latih ${trainCost(p)}jt</button>
       <button data-act="sell" data-id="${p.id}" ${t.players.filter((x) => x.pos === p.pos).length <= MIN_POS[p.pos] ? 'disabled' : ''}>Jual</button></td></tr>`).join('')}
     </tbody></table></div><p class="muted">Baris bertanda hijau = starter di formasi ${G.form}.</p></section>`;
@@ -387,7 +409,7 @@ function viewStart() {
   }
   const L = LEAGUES[S.league];
   return `<main class="start"><button class="ghost" data-act="league" data-id="">← Pilih liga</button>
-    <h1>${L.name}</h1><p>Pilih klub yang akan kamu asuh selama 14 pekan.</p>
+    <h1>${L.name}</h1><p>Pilih klub yang akan kamu asuh selama ${(L.clubs.length - 1) * 2} pekan.</p>
     <div class="clubs">${L.clubs.map(([n, sh, rt, c], i) => `<button data-act="start" data-id="${i}"><i class="crest" style="--c:${c}">${sh}</i>${n}<small>Rating ${rt}</small></button>`).join('')}</div></main>`;
 }
 
@@ -434,5 +456,5 @@ document.addEventListener('change', (e) => {
 });
 
 load();
-if (G) CLUBS = LEAGUES[G.league].clubs;
+if (G) { CLUBS = LEAGUES[G.league].clubs; ROUNDS = (CLUBS.length - 1) * 2; }
 render();

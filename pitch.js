@@ -11,6 +11,9 @@ const Pitch = (() => {
       }));
 
   function start(cv, colors, forms) {
+    const rgb = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
+    if (rgb(colors[0]).reduce((a, v, i) => a + Math.abs(v - rgb(colors[1])[i]), 0) < 150) colors = [colors[0], '#f2f2f2'];
+    const trail = [];
     const ctx = cv.getContext('2d');
     const W = cv.width, H = cv.height;
     const sides = [layout(forms[0], false), layout(forms[1], true)];
@@ -43,6 +46,8 @@ const Pitch = (() => {
       ctx.fillStyle = p.gk ? '#f4d03f' : color;
       ctx.strokeStyle = '#fff'; ctx.lineWidth = 2;
       ctx.beginPath(); ctx.arc(x, y, 10, 0, 7); ctx.fill(); ctx.stroke();
+      ctx.font = '700 10px sans-serif'; ctx.textAlign = 'center'; ctx.lineWidth = 3; ctx.strokeStyle = '#000';
+      ctx.strokeText(n, x, y + 3.5); ctx.fillStyle = '#fff'; ctx.fillText(n, x, y + 3.5);
     }
 
     function frame() {
@@ -56,11 +61,20 @@ const Pitch = (() => {
         const pull = p.gk ? 0.03 : 0.3;
         p.x += (p.bx + (ball.x - 0.5) * pull + Math.sin(t + i) * 0.006 - p.x) * 0.08;
         p.y += (p.by + (ball.y - 0.5) * 0.16 + Math.cos(t * 1.1 + i) * 0.008 - p.y) * 0.08;
-        dot(p, colors[k]);
+        dot(p, colors[k], i + 1);
       }));
+      trail.push([ball.x * W, ball.y * H]);
+      if (trail.length > 14) trail.shift();
+      trail.forEach(([tx, ty], i) => {
+        ctx.fillStyle = `rgba(255,255,255,${(i / trail.length) * 0.45})`;
+        ctx.beginPath(); ctx.arc(tx, ty, 1 + (i / trail.length) * 3.5, 0, 7); ctx.fill();
+      });
       const bx = ball.x * W, by = ball.y * H;
       ctx.fillStyle = '#fff'; ctx.strokeStyle = '#222'; ctx.lineWidth = 1.5;
       ctx.beginPath(); ctx.arc(bx, by, 5.5, 0, 7); ctx.fill(); ctx.stroke();
+      const g = ctx.createRadialGradient(W / 2, H / 2, H * 0.4, W / 2, H / 2, W * 0.65);
+      g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, 'rgba(0,0,0,.38)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
       if (flash > 0) {
         ctx.fillStyle = `rgba(244,208,63,${flash * 0.18})`;
         ctx.fillRect(0, 0, W, H);

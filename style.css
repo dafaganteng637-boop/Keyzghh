@@ -137,3 +137,5 @@ canvas#pitch { width: 100%; height: auto; border-radius: 10px; border: 1px solid
 .slot.sel, .chip.sel { box-shadow: 0 0 0 3px var(--gold); background: #2a4a1c; }
 .bench { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
 .chip { background: transparent; color: var(--chalk); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; cursor: pointer; font-size: .85rem; }
+.stats { text-align: center; color: var(--muted); font-size: .85rem; margin-bottom: 4px; }
+.news { margin: 8px 0; padding: 8px 12px; border-radius: 8px; background: rgba(228,87,46,.15); border: 1px solid var(--bad); }
